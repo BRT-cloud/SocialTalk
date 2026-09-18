@@ -16,6 +16,7 @@ import { motion, AnimatePresence } from 'motion/react';
 import { useSound } from './hooks/useSound';
 
 import { initializeDatabase } from './initData';
+import { isTargetStudent, generateCompletedStudentProfile, syncStudentAttempts } from './dataRecovery';
 
 export default function App() {
   const [nickname, setNickname] = useState<string | null>(null);
@@ -39,9 +40,12 @@ export default function App() {
 
     const loadTask = async () => {
       const isAdmin = name === 'admin' || name === 'GM' || name === '관리자접속';
+      const isTarget = isTargetStudent(name);
       const allStageIds = scenarios.map(s => s.id);
 
-      const defaultProfile: UserProfile = {
+      const targetRecoveryProfile = isTarget ? generateCompletedStudentProfile(name) : null;
+
+      const defaultProfile: UserProfile = targetRecoveryProfile || {
         uid: name,
         displayName: name,
         email: '',
@@ -94,30 +98,31 @@ export default function App() {
             // We merge the unlocked/cleared stages, choosing whichever has MORE progress!
             const cloudUnlocked = data.unlockedStages || [];
             const localUnlocked = savedLocalProfile?.unlockedStages || [];
-            const defaultStages = Array.from({ length: DEFAULT_UNLOCKED_STAGE_COUNT }, (_, i) => `stage-${i + 1}`);
-            const mergedUnlocked = Array.from(new Set([...defaultStages, ...cloudUnlocked, ...localUnlocked]));
-
-            // Check if Firestore DB needs an update to make sure all default stages are unlocked
-            const hasAllDefaultStages = defaultStages.every(id => cloudUnlocked.includes(id));
-            if (!hasAllDefaultStages) {
-              updateDoc(docRef, {
-                unlockedStages: mergedUnlocked
-              }).catch(e => console.error("Failed to sync default unlocked stages to Firestore", e));
-            }
+            const baselineUnlocked = targetRecoveryProfile?.unlockedStages || Array.from({ length: DEFAULT_UNLOCKED_STAGE_COUNT }, (_, i) => `stage-${i + 1}`);
+            const mergedUnlocked = Array.from(new Set([...baselineUnlocked, ...cloudUnlocked, ...localUnlocked]));
 
             const cloudCleared = data.clearedStages || [];
             const localCleared = savedLocalProfile?.clearedStages || [];
-            const mergedCleared = Array.from(new Set([...cloudCleared, ...localCleared]));
+            const baselineCleared = targetRecoveryProfile?.clearedStages || [];
+            const mergedCleared = Array.from(new Set([...baselineCleared, ...cloudCleared, ...localCleared]));
 
             // Ensure we choose the maximum XP / wisdom/ level as well
-            const maxExp = Math.max(data.exp || 0, savedLocalProfile?.exp || 0);
-            const maxWisdom = Math.max(data.wisdom || 0, savedLocalProfile?.wisdom || 0);
-            const maxLevel = Math.max(data.level || 1, savedLocalProfile?.level || 1);
-            const maxCompetence = Math.max(data.competenceIndex || 0, savedLocalProfile?.competenceIndex || 0);
+            const maxExp = Math.max(data.exp || 0, savedLocalProfile?.exp || 0, targetRecoveryProfile?.exp || 0);
+            const maxWisdom = Math.max(data.wisdom || 0, savedLocalProfile?.wisdom || 0, targetRecoveryProfile?.wisdom || 0);
+            const maxLevel = Math.max(data.level || 1, savedLocalProfile?.level || 1, targetRecoveryProfile?.level || 1);
+            const maxCompetence = Math.max(data.competenceIndex || 0, savedLocalProfile?.competenceIndex || 0, targetRecoveryProfile?.competenceIndex || 0);
 
             // Merge of badges and clearedWorlds
-            const mergedBadges = Array.from(new Set([...(data.badges || []), ...(savedLocalProfile?.badges || [])]));
-            const mergedClearedWorlds = Array.from(new Set([...(data.clearedWorlds || []), ...(savedLocalProfile?.clearedWorlds || [])]));
+            const mergedBadges = Array.from(new Set([
+              ...(data.badges || []), 
+              ...(savedLocalProfile?.badges || []),
+              ...(targetRecoveryProfile?.badges || [])
+            ]));
+            const mergedClearedWorlds = Array.from(new Set([
+              ...(data.clearedWorlds || []), 
+              ...(savedLocalProfile?.clearedWorlds || []),
+              ...(targetRecoveryProfile?.clearedWorlds || [])
+            ]));
 
             finalProfile = {
               ...defaultProfile,
@@ -131,17 +136,22 @@ export default function App() {
               badges: mergedBadges,
               clearedWorlds: mergedClearedWorlds,
               stats: {
-                cognitive: Math.max(data.stats?.cognitive || 0, savedLocalProfile?.stats?.cognitive || 0),
-                emotional: Math.max(data.stats?.emotional || 0, savedLocalProfile?.stats?.emotional || 0),
-                behavioral: Math.max(data.stats?.behavioral || 0, savedLocalProfile?.stats?.behavioral || 0),
+                cognitive: Math.max(data.stats?.cognitive || 0, savedLocalProfile?.stats?.cognitive || 0, targetRecoveryProfile?.stats?.cognitive || 0),
+                emotional: Math.max(data.stats?.emotional || 0, savedLocalProfile?.stats?.emotional || 0, targetRecoveryProfile?.stats?.emotional || 0),
+                behavioral: Math.max(data.stats?.behavioral || 0, savedLocalProfile?.stats?.behavioral || 0, targetRecoveryProfile?.stats?.behavioral || 0),
               },
               inventory: { 
-                magnifier: Math.max(data.inventory?.magnifier || 0, savedLocalProfile?.inventory?.magnifier || 0),
-                mirror: Math.max(data.inventory?.mirror || 0, savedLocalProfile?.inventory?.mirror || 0),
-                hourglass: Math.max(data.inventory?.hourglass || 0, savedLocalProfile?.inventory?.hourglass || 0),
-                advice: Math.max(data.inventory?.advice || 0, savedLocalProfile?.inventory?.advice || 0),
+                magnifier: Math.max(data.inventory?.magnifier || 0, savedLocalProfile?.inventory?.magnifier || 0, targetRecoveryProfile?.inventory?.magnifier || 0),
+                mirror: Math.max(data.inventory?.mirror || 0, savedLocalProfile?.inventory?.mirror || 0, targetRecoveryProfile?.inventory?.mirror || 0),
+                hourglass: Math.max(data.inventory?.hourglass || 0, savedLocalProfile?.inventory?.hourglass || 0, targetRecoveryProfile?.inventory?.hourglass || 0),
+                advice: Math.max(data.inventory?.advice || 0, savedLocalProfile?.inventory?.advice || 0, targetRecoveryProfile?.inventory?.advice || 0),
               }
             };
+
+            // 만약 대상 학생이거나 스테이지 해제 동기화가 필요한 경우 Firestore에 최신 반영
+            if (isTarget || !mergedUnlocked.every(id => cloudUnlocked.includes(id))) {
+              setDoc(docRef, finalProfile, { merge: true }).catch(e => console.error("Failed to sync restored student profile to Firestore", e));
+            }
           }
         } else {
           // New user setup - double check if there's any existing local data first
@@ -149,19 +159,32 @@ export default function App() {
           if (savedRaw) {
             try {
               const parsed = JSON.parse(savedRaw);
-              const defaultStages = Array.from({ length: DEFAULT_UNLOCKED_STAGE_COUNT }, (_, i) => `stage-${i + 1}`);
-              const mergedUnlocked = Array.from(new Set([...defaultStages, ...(parsed.unlockedStages || [])]));
-              finalProfile = { ...parsed, unlockedStages: mergedUnlocked };
+              const baselineUnlocked = targetRecoveryProfile?.unlockedStages || Array.from({ length: DEFAULT_UNLOCKED_STAGE_COUNT }, (_, i) => `stage-${i + 1}`);
+              const mergedUnlocked = Array.from(new Set([...baselineUnlocked, ...(parsed.unlockedStages || [])]));
+              finalProfile = { 
+                ...defaultProfile,
+                ...parsed, 
+                unlockedStages: mergedUnlocked,
+                clearedStages: Array.from(new Set([...(targetRecoveryProfile?.clearedStages || []), ...(parsed.clearedStages || [])])),
+                badges: Array.from(new Set([...(targetRecoveryProfile?.badges || []), ...(parsed.badges || [])])),
+                exp: Math.max(parsed.exp || 0, targetRecoveryProfile?.exp || 0),
+                wisdom: Math.max(parsed.wisdom || 0, targetRecoveryProfile?.wisdom || 0)
+              };
               // Save to Firestore to sync
-              setDoc(docRef, finalProfile).catch(e => console.error("Failed to sync offline user profile to database", e));
+              setDoc(docRef, finalProfile, { merge: true }).catch(e => console.error("Failed to sync offline user profile to database", e));
             } catch (_) {
-              setDoc(docRef, defaultProfile).catch(e => console.error("Failed to create new user profile", e));
+              setDoc(docRef, defaultProfile, { merge: true }).catch(e => console.error("Failed to create user profile", e));
               finalProfile = defaultProfile;
             }
           } else {
-            setDoc(docRef, defaultProfile).catch(e => console.error("Failed to create new user profile", e));
+            setDoc(docRef, defaultProfile, { merge: true }).catch(e => console.error("Failed to create user profile", e));
             finalProfile = defaultProfile;
           }
+        }
+
+        // 대상 학생인 경우 푼 문제 기록(attempts)도 자동 보강
+        if (isTarget) {
+          syncStudentAttempts(name).catch(e => console.warn("Background attempts sync error:", e));
         }
         
         if (isAdmin) {
@@ -175,12 +198,20 @@ export default function App() {
         console.error("Firestore loading error:", error);
         setAuthError(`DB 연결 에러: ${error?.message || String(error)}`);
         const saved = localStorage.getItem(`socialtalk_profile_${name}`);
-        const defaultStages = Array.from({ length: DEFAULT_UNLOCKED_STAGE_COUNT }, (_, i) => `stage-${i + 1}`);
+        const baselineUnlocked = targetRecoveryProfile?.unlockedStages || Array.from({ length: DEFAULT_UNLOCKED_STAGE_COUNT }, (_, i) => `stage-${i + 1}`);
         if (saved) {
           try {
             const parsed = JSON.parse(saved);
-            const mergedUnlocked = Array.from(new Set([...defaultStages, ...(parsed.unlockedStages || [])]));
-            const restoredProfile = { ...parsed, unlockedStages: mergedUnlocked };
+            const mergedUnlocked = Array.from(new Set([...baselineUnlocked, ...(parsed.unlockedStages || [])]));
+            const restoredProfile = { 
+              ...defaultProfile,
+              ...parsed, 
+              unlockedStages: mergedUnlocked,
+              clearedStages: Array.from(new Set([...(targetRecoveryProfile?.clearedStages || []), ...(parsed.clearedStages || [])])),
+              badges: Array.from(new Set([...(targetRecoveryProfile?.badges || []), ...(parsed.badges || [])])),
+              exp: Math.max(parsed.exp || 0, targetRecoveryProfile?.exp || 0),
+              wisdom: Math.max(parsed.wisdom || 0, targetRecoveryProfile?.wisdom || 0)
+            };
             localStorage.setItem(`socialtalk_profile_${name}`, JSON.stringify(restoredProfile));
             setProfile(restoredProfile);
             return true;
@@ -197,9 +228,12 @@ export default function App() {
     } catch (error) {
       console.warn("Profile loading issue (timeout or error), loading offline data for", name);
       const isAdmin = name === 'admin' || name === 'GM' || name === '관리자접속';
+      const isTarget = isTargetStudent(name);
+      const targetRecoveryProfile = isTarget ? generateCompletedStudentProfile(name) : null;
       const allStageIds = scenarios.map(s => s.id);
-      const defaultStages = Array.from({ length: DEFAULT_UNLOCKED_STAGE_COUNT }, (_, i) => `stage-${i + 1}`);
-      const defaultProfile: UserProfile = {
+      const baselineUnlocked = targetRecoveryProfile?.unlockedStages || (isAdmin ? allStageIds : Array.from({ length: DEFAULT_UNLOCKED_STAGE_COUNT }, (_, i) => `stage-${i + 1}`));
+      
+      const defaultProfile: UserProfile = targetRecoveryProfile || {
         uid: name,
         displayName: name,
         email: '',
@@ -210,7 +244,7 @@ export default function App() {
         role: isAdmin ? 'admin' : 'student',
         stats: { cognitive: 0, emotional: 0, behavioral: 0 },
         clearedWorlds: [],
-        unlockedStages: isAdmin ? allStageIds : defaultStages,
+        unlockedStages: baselineUnlocked,
         clearedStages: isAdmin ? allStageIds : [],
         competenceIndex: 0,
         schoolpingCompleted: [],
@@ -221,8 +255,16 @@ export default function App() {
       if (saved) {
         try {
           const parsed = JSON.parse(saved);
-          const mergedUnlocked = Array.from(new Set([...defaultStages, ...(parsed.unlockedStages || [])]));
-          const restoredProfile = { ...parsed, unlockedStages: mergedUnlocked };
+          const mergedUnlocked = Array.from(new Set([...baselineUnlocked, ...(parsed.unlockedStages || [])]));
+          const restoredProfile = { 
+            ...defaultProfile,
+            ...parsed, 
+            unlockedStages: mergedUnlocked,
+            clearedStages: Array.from(new Set([...(targetRecoveryProfile?.clearedStages || []), ...(parsed.clearedStages || [])])),
+            badges: Array.from(new Set([...(targetRecoveryProfile?.badges || []), ...(parsed.badges || [])])),
+            exp: Math.max(parsed.exp || 0, targetRecoveryProfile?.exp || 0),
+            wisdom: Math.max(parsed.wisdom || 0, targetRecoveryProfile?.wisdom || 0)
+          };
           localStorage.setItem(`socialtalk_profile_${name}`, JSON.stringify(restoredProfile));
           setProfile(restoredProfile);
           return true;

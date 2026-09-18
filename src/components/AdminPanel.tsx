@@ -3,9 +3,10 @@ import { UserProfile, Scenario } from '../types';
 import { db, handleFirestoreError, OperationType } from '../firebase';
 import { doc, updateDoc, increment, getDoc, deleteDoc, setDoc, getDocs, collection } from 'firebase/firestore';
 import { INITIAL_SCENARIOS } from '../constants';
-import { AlertTriangle, Unlock, Coins, Database, Edit2, Save, X, Trash2, RefreshCw, FileSpreadsheet, ExternalLink } from 'lucide-react';
+import { AlertTriangle, Unlock, Coins, Database, Edit2, Save, X, Trash2, RefreshCw, FileSpreadsheet, ExternalLink, Users } from 'lucide-react';
 import { useSound } from '../hooks/useSound';
 import { getGoogleAccessToken, createScenarioSpreadsheet } from '../googleSheets';
+import { restoreAllTargetStudents, TARGET_STUDENTS } from '../dataRecovery';
 
 interface AdminPanelProps {
   profile: UserProfile | null;
@@ -19,6 +20,7 @@ export default function AdminPanel({ profile, scenarios }: AdminPanelProps) {
   const [deleteConfirmId, setDeleteConfirmId] = useState<string | null>(null);
   const [resetConfirm, setResetConfirm] = useState(false);
   const [unlockConfirm, setUnlockConfirm] = useState(false);
+  const [restoreConfirm, setRestoreConfirm] = useState(false);
   const [notification, setNotification] = useState<{ message: string; type: 'success' | 'error' } | null>(null);
   const [editForm, setEditForm] = useState({ 
     situation: '', 
@@ -61,6 +63,21 @@ export default function AdminPanel({ profile, scenarios }: AdminPanelProps) {
       </div>
     );
   }
+
+  const handleRestoreStudents = async () => {
+    setLoading(true);
+    try {
+      await restoreAllTargetStudents();
+      playSound('SUCCESS');
+      showNotification(`학생 4인(${TARGET_STUDENTS.join(', ')}) 40스테이지 데이터 복구 완료!`);
+      setRestoreConfirm(false);
+    } catch (error) {
+      console.error("복구 실패:", error);
+      showNotification('학생 데이터 복구 중 오류가 발생했습니다.', 'error');
+    } finally {
+      setLoading(false);
+    }
+  };
 
   const handleUnlockAll = async () => {
     setLoading(true);
@@ -206,7 +223,47 @@ export default function AdminPanel({ profile, scenarios }: AdminPanelProps) {
         </span>
       </div>
 
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
+        {/* 학생 4인 40스테이지 데이터 복구 카드 */}
+        <div className="bg-red-950/20 border border-emerald-500/40 p-6 rounded-2xl space-y-4 shadow-[0_0_20px_rgba(16,185,129,0.08)] relative overflow-hidden">
+          <div className="absolute top-0 right-0 w-24 h-24 bg-emerald-500/10 rounded-full blur-2xl pointer-events-none" />
+          <h2 className="text-xl font-bold text-emerald-400 flex items-center gap-2">
+            <Users size={20} className="text-emerald-400" /> 학생 4인 데이터 복구
+          </h2>
+          <p className="text-xs text-emerald-200/80 leading-relaxed">
+            <span className="font-bold text-emerald-300">앙카라, 유키, ㄱㅎ, 아이브</span> 학생의 40스테이지 클리어 데이터(41개 배찌, 2,000 WP, 레벨 33+, 푼 문제 기록)를 즉시 복구 및 동기화합니다.
+          </p>
+          {restoreConfirm ? (
+            <div className="space-y-4 animate-in fade-in zoom-in duration-200">
+              <p className="text-xs text-amber-300 font-bold text-center">4명의 학생 데이터를 40스테이지 달성 상태로 복구할까요?</p>
+              <div className="flex gap-2">
+                <button 
+                  onClick={handleRestoreStudents}
+                  disabled={loading}
+                  className="flex-1 py-2 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg font-bold text-xs"
+                >
+                  확인
+                </button>
+                <button 
+                  onClick={() => setRestoreConfirm(false)}
+                  disabled={loading}
+                  className="flex-1 py-2 bg-gray-700 hover:bg-gray-600 text-white rounded-lg font-bold text-xs"
+                >
+                  취소
+                </button>
+              </div>
+            </div>
+          ) : (
+            <button 
+              onClick={() => setRestoreConfirm(true)}
+              disabled={loading}
+              className="w-full py-3 bg-emerald-900/40 hover:bg-emerald-800/80 text-emerald-100 font-bold rounded-xl border border-emerald-600/50 transition-all shadow-[0_0_15px_rgba(16,185,129,0.2)] hover:shadow-[0_0_25px_rgba(16,185,129,0.4)] text-sm"
+            >
+              {loading ? '복구 진행 중...' : '학생 4인 40스테이지 복구'}
+            </button>
+          )}
+        </div>
+
         <div className="bg-red-950/20 border border-red-900/50 p-6 rounded-2xl space-y-4 shadow-[0_0_20px_rgba(220,38,38,0.05)]">
           <h2 className="text-xl font-bold text-red-500 flex items-center gap-2">
             <Unlock size={20} /> 스테이지 마스터 제어
