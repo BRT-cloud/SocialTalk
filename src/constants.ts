@@ -3974,8 +3974,8 @@ const generateScenarios = (): Scenario[] => {
   });
 };
 
-export const DEFAULT_UNLOCKED_STAGE_COUNT = 40;
 export const INITIAL_SCENARIOS = generateScenarios();
+export const DEFAULT_UNLOCKED_STAGE_COUNT = INITIAL_SCENARIOS.length;
 
 export const getStageData = (id: string): Scenario | undefined => {
   return INITIAL_SCENARIOS.find(s => s.id === id);

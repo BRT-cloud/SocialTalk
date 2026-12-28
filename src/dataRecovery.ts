@@ -43,8 +43,8 @@ export function generateCompletedStudentProfile(name: string): UserProfile {
   // 우정의 숲 월드 마스터 배지 추가
   badges.push('forest-master');
 
-  // 41스테이지까지 오픈 (또는 여유있게 해제)
-  const defaultUnlocked = Array.from({ length: 41 }, (_, i) => `stage-${i + 1}`);
+  // 전체 스테이지 오픈
+  const defaultUnlocked = INITIAL_SCENARIOS.map(s => s.id);
 
   const level = Math.floor(totalExp / 100) + 1;
 

@@ -1,5 +1,5 @@
 import React, { useRef, useEffect, useState, useMemo } from 'react';
-import { WORLDS, DEFAULT_UNLOCKED_STAGE_COUNT } from '../constants';
+import { WORLDS } from '../constants';
 import { UserProfile, Scenario } from '../types';
 import { motion, AnimatePresence } from 'motion/react';
 import { Lock, Star, Trophy, Map as MapIcon, ChevronRight, Sparkles, Sword, CheckCircle2, Flag, PartyPopper } from 'lucide-react';
@@ -26,9 +26,8 @@ export default function WorldMap({ onSelectScenario, profile, scenarios }: World
   const [showSectorClear, setShowSectorClear] = useState<string | null>(null);
   const [transitioningWorld, setTransitioningWorld] = useState<string | null>(null);
 
-  const isStageUnlocked = (scenario: Scenario) => {
-    if (!profile) return scenario.stage <= DEFAULT_UNLOCKED_STAGE_COUNT;
-    return profile.unlockedStages?.includes(scenario.id) || scenario.stage <= DEFAULT_UNLOCKED_STAGE_COUNT;
+  const isStageUnlocked = (_scenario: Scenario) => {
+    return true;
   };
 
   const isStageCleared = (scenarioId: string) => {
@@ -64,7 +63,7 @@ export default function WorldMap({ onSelectScenario, profile, scenarios }: World
     if (scenarios.length > 0) {
       const allUnlocked = profile.unlockedStages.length >= scenarios.length;
       if (allUnlocked || currentWorldId === 'all' || profile.unlockedStages.length > 1) {
-        // 해금된 스테이지가 기본 1개를 넘어 여러 월드에 걸쳐 있는 경우 (예: 40스테이지 이상 해금)
+        // 해금된 스테이지가 기본 1개를 넘어 여러 월드에 걸쳐 있는 경우 (전체 스테이지 해금)
         // 해금된 모든 월드를 볼 수 있도록 'all' 모드로 설정
         setDisplayWorldId('all');
         return;
@@ -318,7 +317,7 @@ export default function WorldMap({ onSelectScenario, profile, scenarios }: World
               {/* Stages Row */}
               <div className="flex items-center gap-8 md:gap-16">
                 {worldScenarios.map((scenario) => {
-                  const unlocked = scenario.stage <= 40 || isStageUnlocked(scenario);
+                  const unlocked = isStageUnlocked(scenario);
                   const cleared = isStageCleared(scenario.id);
                   const isCurrent = scenario.id === currentStageId;
                   
